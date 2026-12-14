@@ -1,0 +1,2 @@
+# Global installation compares exact bytes across Windows/Linux checkouts.
+global/AGENTS.md -text

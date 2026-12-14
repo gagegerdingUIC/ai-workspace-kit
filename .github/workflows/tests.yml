@@ -1,0 +1,48 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Installer tests
+        run: python -m unittest discover -s tests -p test_global_instructions.py -v
+      - name: Hook tests
+        run: python tests/test_hooks.py template
+      - name: Guard corpus
+        run: python tests/guard_corpus.py template/.claude/hooks/guard.py
+      - name: Guard false positives
+        run: python tests/guard_false_positives.py template/.claude/hooks/guard.py
+      - name: Zip matches template
+        # Byte comparison; Windows checkouts may convert line endings.
+        if: runner.os == 'Linux'
+        shell: python
+        run: |
+          import sys, zipfile
+          from pathlib import Path
+          files = {p.relative_to("template").as_posix(): p for p in Path("template").rglob("*")
+                   if p.is_file() and "__pycache__" not in p.parts}
+          files["INSTANTIATE.md"] = Path("INSTANTIATE.md")
+          with zipfile.ZipFile("ai-workspace.zip") as z:
+              names = set(z.namelist())
+              bad = sorted(names ^ set(files)) + [n for n in names & set(files) if z.read(n) != files[n].read_bytes()]
+          if bad:
+              sys.exit(f"ai-workspace.zip is stale; run python make_zip.py. Differences: {bad}")
+          print(f"ai-workspace.zip matches {len(names)} source files")
